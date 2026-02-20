@@ -232,7 +232,14 @@ function getMonday(d) {
 }
 
 function weekKey(monday) {
-  return monday.toISOString().slice(0, 10); // "2026-02-23"
+  return localDateStr(monday);
+}
+
+function localDateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
 }
 
 function addDays(date, n) {
@@ -375,7 +382,7 @@ function tryGenerate() {
 
   for (let i = 0; i < 7; i++) {
     const day = DAYS[i];
-    const date = addDays(monday, i).toISOString().slice(0, 10);
+    const date = localDateStr(addDays(monday, i));
 
     let bfOptions = [...BREAKFAST];
     if (i !== parathaDay) bfOptions = bfOptions.filter(b => !b.isParatha);
