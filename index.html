@@ -29,6 +29,10 @@
   .sync-dot.disconnected { background: #fca5a5; }
   .sync-dot.offline { background: #fcd34d; }
   .sync-status { font-size: .7rem; opacity: .85; display: flex; align-items: center; }
+  .save-toast { position: fixed; bottom: 1.5rem; right: 1.5rem; background: var(--accent); color: #fff; padding: .6rem 1.2rem; border-radius: .5rem; font-size: .82rem; font-weight: 500; z-index: 300; opacity: 0; transform: translateY(10px); transition: all .25s; pointer-events: none; }
+  .save-toast.show { opacity: 1; transform: translateY(0); }
+  .save-toast.error { background: #dc2626; }
+  .last-saved { font-size: .65rem; color: rgba(255,255,255,.6); margin-top: .15rem; }
 
   button { cursor: pointer; border: none; border-radius: .375rem; padding: .5rem 1rem; font-size: .85rem; font-weight: 500; transition: all .15s; }
   .btn-primary { background: #fff; color: var(--accent); }
@@ -115,6 +119,7 @@
     <div>
       <h1>Weekly Meal Planner</h1>
       <div class="sync-status"><span class="sync-dot" id="sync-dot"></span><span id="sync-text">Connecting...</span></div>
+      <div class="last-saved" id="last-saved"></div>
     </div>
     <div class="header-actions">
       <button class="btn-primary" onclick="generateMenuForWeek()">Generate Menu</button>
@@ -148,6 +153,7 @@
 </div>
 
 <div class="footer">Family Meal Planner &middot; Family of 4 &middot; Roti/Rice served by default with lunch</div>
+<div class="save-toast" id="save-toast"></div>
 
 <script>
 // =====================================================================
@@ -166,7 +172,8 @@ const firebaseConfig = {
 // ─── Firebase Init ────────────────────────────────────────────────────
 let db = null;
 let firebaseReady = false;
-let currentListener = null; // active onValue listener ref
+let currentListener = null;
+let lastPersistTime = 0; // timestamp of last persist, used to ignore own echoes
 
 function initFirebase() {
   try {
@@ -187,8 +194,9 @@ function initFirebase() {
       }
     });
     firebaseReady = true;
+    console.log('[MealPlanner] Firebase initialized OK');
   } catch (e) {
-    console.error('Firebase init failed:', e);
+    console.error('[MealPlanner] Firebase init failed:', e);
     setSyncStatus('offline', 'Firebase error — using local storage');
     showSetupBanner();
   }
@@ -334,8 +342,8 @@ const ADDITIONAL_DINNER = 'Soup and Tea';
 let weekMenu = [];     // [{day, date, breakfast, lunch:{main,dry}, dinner, dinnerExtra}]
 let currentMonday = getMonday(new Date());
 let viewingMonday = getMonday(new Date());
-let ignoreNextFirebaseUpdate = false;
 let notesSaveTimer = null;
+let toastTimer = null;
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -623,25 +631,73 @@ function closeModal() {
   document.getElementById('modal-overlay').classList.remove('active');
 }
 
+// ─── Toast / feedback ─────────────────────────────────────────────────
+function showToast(msg, isError) {
+  const el = document.getElementById('save-toast');
+  el.textContent = msg;
+  el.className = 'save-toast show' + (isError ? ' error' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'save-toast'; }, 2500);
+}
+
+function updateLastSaved() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  document.getElementById('last-saved').textContent = 'Last saved: ' + hh + ':' + mm;
+}
+
+// ─── Sanitize menu for Firebase (null → false, keep structure) ────────
+function sanitizeForFirebase(menu) {
+  return menu.map(day => ({
+    ...day,
+    lunch: {
+      main: day.lunch.main,
+      dry: day.lunch.dry || false
+    }
+  }));
+}
+
+function restoreFromFirebase(menu) {
+  return menu.map(day => ({
+    ...day,
+    lunch: {
+      main: day.lunch.main,
+      dry: day.lunch.dry || null
+    }
+  }));
+}
+
 // ─── Persistence (Firebase + localStorage fallback) ───────────────────
 function storageKey(wk) { return 'mealplan_' + wk; }
 
 function persistWeek() {
   const wk = weekKey(viewingMonday);
   const notes = document.getElementById('family-notes').value;
-  const data = { menu: weekMenu, notes, updatedAt: new Date().toISOString() };
+  const timestamp = Date.now();
+  lastPersistTime = timestamp;
+  const data = { menu: sanitizeForFirebase(weekMenu), notes, updatedAt: new Date().toISOString(), ts: timestamp };
 
   // Always save to localStorage
-  localStorage.setItem(storageKey(wk), JSON.stringify(data));
+  try {
+    localStorage.setItem(storageKey(wk), JSON.stringify(data));
+  } catch (e) {
+    console.error('[MealPlanner] localStorage write failed:', e);
+  }
 
   // Save to Firebase if available
   if (firebaseReady && db) {
-    ignoreNextFirebaseUpdate = true;
     db.ref('weeks/' + wk).set(data).then(() => {
-      setTimeout(() => { ignoreNextFirebaseUpdate = false; }, 500);
-    }).catch(() => {
-      ignoreNextFirebaseUpdate = false;
+      console.log('[MealPlanner] Firebase save OK for', wk);
+      showToast('Saved & synced');
+      updateLastSaved();
+    }).catch((err) => {
+      console.error('[MealPlanner] Firebase save FAILED:', err);
+      showToast('Save failed — check Firebase rules', true);
     });
+  } else {
+    showToast('Saved locally');
+    updateLastSaved();
   }
 }
 
@@ -651,23 +707,34 @@ function loadWeek() {
   // Detach previous listener
   if (currentListener && db) {
     db.ref('weeks/' + currentListener).off();
+    currentListener = null;
   }
 
   if (firebaseReady && db) {
     currentListener = wk;
+    console.log('[MealPlanner] Listening to Firebase for week', wk);
     db.ref('weeks/' + wk).on('value', (snap) => {
-      if (ignoreNextFirebaseUpdate) return;
       const data = snap.val();
       if (data && data.menu) {
-        weekMenu = data.menu;
+        // Ignore our own echo: if the timestamp matches our last write, skip
+        if (data.ts && data.ts === lastPersistTime) {
+          console.log('[MealPlanner] Ignoring own echo');
+          return;
+        }
+        console.log('[MealPlanner] Firebase data received for', wk);
+        weekMenu = restoreFromFirebase(data.menu);
         if (data.notes != null) document.getElementById('family-notes').value = data.notes;
-        // Also cache locally
-        localStorage.setItem(storageKey(wk), JSON.stringify(data));
+        // Cache locally
+        try { localStorage.setItem(storageKey(wk), JSON.stringify(data)); } catch(e) {}
         render();
       } else {
-        // No data in Firebase, check local
+        console.log('[MealPlanner] No Firebase data for', wk, '— checking local');
         loadFromLocalOrGenerate(wk);
       }
+    }, (err) => {
+      console.error('[MealPlanner] Firebase read error:', err);
+      showToast('Sync error — using local data', true);
+      loadFromLocalOrGenerate(wk);
     });
   } else {
     loadFromLocalOrGenerate(wk);
@@ -679,7 +746,7 @@ function loadFromLocalOrGenerate(wk) {
   if (raw) {
     try {
       const data = JSON.parse(raw);
-      weekMenu = data.menu;
+      weekMenu = restoreFromFirebase(data.menu);
       if (data.notes != null) document.getElementById('family-notes').value = data.notes;
       render();
       return;
