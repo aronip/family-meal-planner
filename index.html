@@ -153,14 +153,14 @@
 // =====================================================================
 // FIREBASE CONFIG — Replace with your own from console.firebase.google.com
 // =====================================================================
-const FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-  projectId: "YOUR_PROJECT",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "YOUR_APP_ID"
+const firebaseConfig = {
+  apiKey: "AIzaSyAjGb8CRQg4u7Eti1E5TLuTVQsiJhWPtXE",
+  authDomain: "mealplanner-4ab8a.firebaseapp.com",
+  databaseURL: "https://mealplanner-4ab8a-default-rtdb.firebaseio.com",
+  projectId: "mealplanner-4ab8a",
+  storageBucket: "mealplanner-4ab8a.firebasestorage.app",
+  messagingSenderId: "739649050608",
+  appId: "1:739649050608:web:7657c746f7f5d2dd43af35"
 };
 
 // ─── Firebase Init ────────────────────────────────────────────────────
@@ -170,12 +170,12 @@ let currentListener = null; // active onValue listener ref
 
 function initFirebase() {
   try {
-    if (FIREBASE_CONFIG.apiKey === 'YOUR_API_KEY') {
+    if (firebaseConfig.apiKey === 'YOUR_API_KEY') {
       setSyncStatus('offline', 'No Firebase config — using local storage');
       showSetupBanner();
       return;
     }
-    firebase.initializeApp(FIREBASE_CONFIG);
+    firebase.initializeApp(firebaseConfig);
     db = firebase.database();
 
     // Connection status
