@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Family Meal Planner</title>
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
@@ -11,39 +14,50 @@
     --text: #1b1b1b; --muted: #6b7280; --border: #e5e5e5;
     --breakfast: #fef3c7; --lunch: #dbeafe; --dinner: #ede9fe;
     --tag-protein: #dcfce7; --tag-carb: #fef9c3; --tag-fat: #fce7f3;
-    --tag-fiber: #e0f2fe; --tag-vitamin: #f3e8ff;
+    --tag-fiber: #e0f2fe;
   }
   body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
 
-  header { background: var(--accent); color: #fff; padding: 1rem 1.5rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; position: sticky; top: 0; z-index: 100; }
-  header h1 { font-size: 1.25rem; font-weight: 600; }
-  header .actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+  header { background: var(--accent); color: #fff; padding: .75rem 1.5rem; position: sticky; top: 0; z-index: 100; }
+  .header-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+  header h1 { font-size: 1.15rem; font-weight: 600; }
+  .header-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .week-nav { display: flex; align-items: center; gap: .5rem; margin-top: .4rem; }
+  .week-nav .week-title { font-size: .85rem; font-weight: 500; min-width: 200px; text-align: center; }
+  .sync-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: .35rem; }
+  .sync-dot.connected { background: #86efac; }
+  .sync-dot.disconnected { background: #fca5a5; }
+  .sync-dot.offline { background: #fcd34d; }
+  .sync-status { font-size: .7rem; opacity: .85; display: flex; align-items: center; }
+
   button { cursor: pointer; border: none; border-radius: .375rem; padding: .5rem 1rem; font-size: .85rem; font-weight: 500; transition: all .15s; }
   .btn-primary { background: #fff; color: var(--accent); }
   .btn-primary:hover { background: #e8e8e8; }
   .btn-outline { background: transparent; border: 1.5px solid rgba(255,255,255,.5); color: #fff; }
   .btn-outline:hover { background: rgba(255,255,255,.15); }
-  .btn-small { padding: .3rem .6rem; font-size: .75rem; }
-  .btn-danger { background: #fee2e2; color: #991b1b; }
-  .btn-danger:hover { background: #fecaca; }
+  .btn-nav { background: rgba(255,255,255,.2); color: #fff; padding: .35rem .65rem; font-size: .9rem; border: none; border-radius: .3rem; cursor: pointer; }
+  .btn-nav:hover { background: rgba(255,255,255,.35); }
 
   .container { max-width: 1400px; margin: 0 auto; padding: 1rem; }
 
-  /* Summary bar */
   .summary-bar { display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
-  .summary-card { background: var(--card); border-radius: .5rem; padding: .75rem 1rem; flex: 1; min-width: 140px; border: 1px solid var(--border); }
+  .summary-card { background: var(--card); border-radius: .5rem; padding: .75rem 1rem; flex: 1; min-width: 130px; border: 1px solid var(--border); }
   .summary-card .label { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .summary-card .value { font-size: 1.1rem; font-weight: 700; margin-top: .15rem; }
 
-  /* Week grid */
   .week-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: .75rem; }
   @media (max-width: 1100px) { .week-grid { grid-template-columns: repeat(4, 1fr); } }
   @media (max-width: 700px) { .week-grid { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 450px) { .week-grid { grid-template-columns: 1fr; } }
 
-  .day-card { background: var(--card); border-radius: .75rem; overflow: hidden; border: 1px solid var(--border); display: flex; flex-direction: column; }
-  .day-header { padding: .6rem .75rem; font-weight: 700; font-size: .9rem; text-align: center; border-bottom: 1px solid var(--border); background: #fafaf8; }
+  .day-card { background: var(--card); border-radius: .75rem; overflow: hidden; border: 1px solid var(--border); display: flex; flex-direction: column; position: relative; }
+  .day-card.past { opacity: .55; }
+  .day-card.past .meal-slot { pointer-events: none; }
+  .day-header { padding: .5rem .75rem; font-weight: 700; font-size: .85rem; text-align: center; border-bottom: 1px solid var(--border); background: #fafaf8; }
+  .day-header .day-date { font-size: .7rem; font-weight: 400; color: var(--muted); display: block; margin-top: .1rem; }
   .day-header.today { background: var(--accent); color: #fff; }
+  .day-header.today .day-date { color: rgba(255,255,255,.75); }
+  .day-header .lock-icon { font-size: .65rem; margin-left: .3rem; }
 
   .meal-slot { padding: .6rem .75rem; border-bottom: 1px solid var(--border); position: relative; min-height: 70px; }
   .meal-slot:last-child { border-bottom: none; }
@@ -63,7 +77,6 @@
   .edit-btn { background: none; border: none; font-size: .7rem; color: var(--accent2); cursor: pointer; padding: .1rem .3rem; opacity: 0; transition: opacity .15s; }
   .meal-slot:hover .edit-btn { opacity: 1; }
 
-  /* Modal */
   .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 200; align-items: center; justify-content: center; }
   .modal-overlay.active { display: flex; }
   .modal { background: var(--card); border-radius: .75rem; padding: 1.25rem; width: 90%; max-width: 420px; max-height: 80vh; overflow-y: auto; }
@@ -73,7 +86,6 @@
   .modal-option:hover { background: var(--accent); color: #fff; }
   .modal-close { margin-top: .75rem; width: 100%; background: #f3f4f6; color: var(--text); }
 
-  /* Constraints panel */
   .constraints-panel { margin-top: 1.5rem; background: var(--card); border-radius: .75rem; padding: 1rem 1.25rem; border: 1px solid var(--border); }
   .constraints-panel h3 { font-size: .95rem; margin-bottom: .5rem; }
   .constraint-list { list-style: none; }
@@ -83,27 +95,42 @@
   .c-pass { background: #22c55e; }
   .c-fail { background: #ef4444; }
 
-  /* Notes */
   .notes-section { margin-top: 1rem; background: var(--card); border-radius: .75rem; padding: 1rem 1.25rem; border: 1px solid var(--border); }
   .notes-section h3 { font-size: .95rem; margin-bottom: .5rem; }
   .notes-section textarea { width: 100%; min-height: 60px; border: 1px solid var(--border); border-radius: .375rem; padding: .5rem; font-size: .82rem; font-family: inherit; resize: vertical; }
 
+  .setup-banner { background: #fef3c7; border: 1px solid #f59e0b; border-radius: .5rem; padding: 1rem; margin-bottom: 1rem; font-size: .82rem; line-height: 1.5; }
+  .setup-banner code { background: #fff; padding: .1rem .35rem; border-radius: .2rem; font-size: .78rem; }
+  .setup-banner a { color: var(--accent); }
+
   .footer { text-align: center; padding: 1.5rem; color: var(--muted); font-size: .72rem; }
+
+  @media print { header { position: static; } .edit-btn, .header-actions, .week-nav, .setup-banner { display: none !important; } .day-card.past { opacity: 1; } }
 </style>
 </head>
 <body>
 
 <header>
-  <h1>Weekly Meal Planner</h1>
-  <div class="actions">
-    <button class="btn-primary" onclick="generateMenu()">Generate New Menu</button>
-    <button class="btn-outline" onclick="saveMenu()">Save</button>
-    <button class="btn-outline" onclick="loadMenu()">Load Saved</button>
-    <button class="btn-outline" onclick="printMenu()">Print</button>
+  <div class="header-top">
+    <div>
+      <h1>Weekly Meal Planner</h1>
+      <div class="sync-status"><span class="sync-dot" id="sync-dot"></span><span id="sync-text">Connecting...</span></div>
+    </div>
+    <div class="header-actions">
+      <button class="btn-primary" onclick="generateMenuForWeek()">Generate Menu</button>
+      <button class="btn-outline" onclick="window.print()">Print</button>
+    </div>
+  </div>
+  <div class="week-nav">
+    <button class="btn-nav" onclick="changeWeek(-1)">&larr;</button>
+    <button class="btn-nav" onclick="goToCurrentWeek()" title="Jump to this week">Today</button>
+    <div class="week-title" id="week-title"></div>
+    <button class="btn-nav" onclick="changeWeek(1)">&rarr;</button>
   </div>
 </header>
 
 <div class="container">
+  <div id="setup-banner"></div>
   <div class="summary-bar" id="summary-bar"></div>
   <div class="week-grid" id="week-grid"></div>
   <div class="constraints-panel">
@@ -112,7 +139,7 @@
   </div>
   <div class="notes-section">
     <h3>Family Notes</h3>
-    <textarea id="family-notes" placeholder="Add shopping list, preferences, or notes here..." oninput="autoSaveNotes()"></textarea>
+    <textarea id="family-notes" placeholder="Add shopping list, preferences, or notes here..."></textarea>
   </div>
 </div>
 
@@ -123,9 +150,114 @@
 <div class="footer">Family Meal Planner &middot; Family of 4 &middot; Roti/Rice served by default with lunch</div>
 
 <script>
-// ─── Data ──────────────────────────────────────────────────────────────
+// =====================================================================
+// FIREBASE CONFIG — Replace with your own from console.firebase.google.com
+// =====================================================================
+const FIREBASE_CONFIG = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  projectId: "YOUR_PROJECT",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "000000000000",
+  appId: "YOUR_APP_ID"
+};
+
+// ─── Firebase Init ────────────────────────────────────────────────────
+let db = null;
+let firebaseReady = false;
+let currentListener = null; // active onValue listener ref
+
+function initFirebase() {
+  try {
+    if (FIREBASE_CONFIG.apiKey === 'YOUR_API_KEY') {
+      setSyncStatus('offline', 'No Firebase config — using local storage');
+      showSetupBanner();
+      return;
+    }
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.database();
+
+    // Connection status
+    db.ref('.info/connected').on('value', snap => {
+      if (snap.val() === true) {
+        setSyncStatus('connected', 'Synced');
+      } else {
+        setSyncStatus('disconnected', 'Offline — changes saved locally');
+      }
+    });
+    firebaseReady = true;
+  } catch (e) {
+    console.error('Firebase init failed:', e);
+    setSyncStatus('offline', 'Firebase error — using local storage');
+    showSetupBanner();
+  }
+}
+
+function setSyncStatus(state, text) {
+  const dot = document.getElementById('sync-dot');
+  const txt = document.getElementById('sync-text');
+  dot.className = 'sync-dot ' + state;
+  txt.textContent = text;
+}
+
+function showSetupBanner() {
+  document.getElementById('setup-banner').innerHTML = `
+    <div class="setup-banner">
+      <strong>Firebase not configured — running in local-only mode.</strong><br>
+      To enable shared sync across family members:<br>
+      1. Go to <a href="https://console.firebase.google.com" target="_blank">console.firebase.google.com</a> and create a free project<br>
+      2. Create a Realtime Database (start in <strong>test mode</strong>)<br>
+      3. Go to Project Settings &rarr; General &rarr; Your apps &rarr; Add Web App<br>
+      4. Copy the <code>firebaseConfig</code> object and replace the placeholder at the top of the <code>&lt;script&gt;</code> in <code>index.html</code>
+    </div>`;
+}
+
+// ─── Week key helpers ─────────────────────────────────────────────────
+function getMonday(d) {
+  const date = new Date(d);
+  const day = date.getDay();
+  const diff = date.getDate() - day + (day === 0 ? -6 : 1);
+  date.setDate(diff);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function weekKey(monday) {
+  return monday.toISOString().slice(0, 10); // "2026-02-23"
+}
+
+function addDays(date, n) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+function formatDate(date) {
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${date.getDate()} ${months[date.getMonth()]}`;
+}
+
+function formatDateFull(date) {
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+function isSameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function isPast(date) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d < today;
+}
+
+// ─── Data ─────────────────────────────────────────────────────────────
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-const LEGUME_DAYS = ['Tuesday','Thursday','Saturday']; // eligible for rajma/chole/chane/lobhiya
+const LEGUME_DAYS = ['Tuesday','Thursday','Saturday'];
 const NO_CHICKEN_DINNER_DAYS = ['Tuesday','Thursday','Saturday'];
 
 const BREAKFAST = [
@@ -199,7 +331,11 @@ const DINNER = [
 const ADDITIONAL_DINNER = 'Soup and Tea';
 
 // ─── State ────────────────────────────────────────────────────────────
-let weekMenu = []; // [{day, breakfast, lunch:{main,dry}, dinner, dinnerExtra}]
+let weekMenu = [];     // [{day, date, breakfast, lunch:{main,dry}, dinner, dinnerExtra}]
+let currentMonday = getMonday(new Date());
+let viewingMonday = getMonday(new Date());
+let ignoreNextFirebaseUpdate = false;
+let notesSaveTimer = null;
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
@@ -207,16 +343,83 @@ function shuffle(arr) { const a = [...arr]; for (let i = a.length - 1; i > 0; i-
 function normName(n) { return n.toLowerCase().replace(/[^a-z]/g, ''); }
 
 // ─── Solver ───────────────────────────────────────────────────────────
-function generateMenu() {
+function tryGenerate() {
+  const menu = [];
+  const usedBreakfast = [];
+  const usedDinner = [];
+  const monday = viewingMonday;
+
+  const legumeDayIndices = [1, 3, 5];
+  const chosenLegumeDays = shuffle(legumeDayIndices).slice(0, 2);
+  const nonLegumeDays = [0,1,2,3,4,5,6].filter(i => !chosenLegumeDays.includes(i));
+  const shuffledNon = shuffle(nonLegumeDays);
+  const paneerDays = shuffledNon.slice(0, 2);
+  const soyaDay = shuffledNon[2];
+  const dalDays = shuffledNon.slice(3);
+  const chickenEligible = [0, 2, 4, 6];
+  const chickenDays = shuffle(chickenEligible).slice(0, 2);
+  const sauteMixDays = shuffle([0,1,2,3,4,5,6]).slice(0, 2);
+  const sauteMixOptions = shuffle([
+    DRY_SABZI.find(d => d.cat === 'saute'),
+    DRY_SABZI.find(d => d.cat === 'mixveg')
+  ]);
+  const parathaDay = Math.floor(Math.random() * 7);
+
+  for (let i = 0; i < 7; i++) {
+    const day = DAYS[i];
+    const date = addDays(monday, i).toISOString().slice(0, 10);
+
+    let bfOptions = [...BREAKFAST];
+    if (i !== parathaDay) bfOptions = bfOptions.filter(b => !b.isParatha);
+    let bf = pick(bfOptions);
+    for (let t = 0; t < 10; t++) { bf = pick(bfOptions); if (!usedBreakfast.includes(bf.name)) break; }
+    usedBreakfast.push(bf.name);
+
+    let mainSabzi;
+    if (chosenLegumeDays.includes(i)) mainSabzi = pick(MAIN_WET_SABZI.filter(m => m.cat === 'legume'));
+    else if (paneerDays.includes(i)) mainSabzi = pick(MAIN_WET_SABZI.filter(m => m.cat === 'paneer'));
+    else if (i === soyaDay) mainSabzi = MAIN_WET_SABZI.find(m => m.cat === 'soya');
+    else mainSabzi = pick(MAIN_WET_SABZI.filter(m => m.cat === 'dal'));
+
+    let drySabzi = null;
+    if (chosenLegumeDays.includes(i)) {
+      if (Math.random() > 0.5) drySabzi = pick(DRY_SABZI.filter(d => d.cat !== 'dal-side'));
+    } else if (dalDays.includes(i)) {
+      drySabzi = pick(DRY_SABZI.filter(d => d.cat === 'dal-side'));
+    } else if (sauteMixDays.includes(i)) {
+      const idx = sauteMixDays.indexOf(i);
+      if (idx !== -1 && idx < sauteMixOptions.length) drySabzi = sauteMixOptions[idx];
+    }
+    if (!drySabzi && !chosenLegumeDays.includes(i)) {
+      if (sauteMixDays.includes(i)) drySabzi = sauteMixOptions[sauteMixDays.indexOf(i)] || pick(DRY_SABZI);
+      else drySabzi = pick(DRY_SABZI);
+    }
+
+    let dinner;
+    if (chickenDays.includes(i)) {
+      dinner = DINNER.find(d => d.isChicken);
+    } else {
+      let dinnerOptions = DINNER.filter(d => !d.isChicken);
+      dinner = pick(dinnerOptions);
+      let tries = 0;
+      while (normName(dinner.name) === normName(bf.name) && tries < 20) { dinner = pick(dinnerOptions); tries++; }
+    }
+    for (let t = 0; t < 10; t++) {
+      if (!chickenDays.includes(i) && usedDinner.includes(dinner.name)) dinner = pick(DINNER.filter(d => !d.isChicken));
+      else break;
+    }
+    usedDinner.push(dinner.name);
+
+    menu.push({ day, date, breakfast: bf, lunch: { main: mainSabzi, dry: drySabzi }, dinner, dinnerExtra: ADDITIONAL_DINNER });
+  }
+  return menu;
+}
+
+function generateFullMenu() {
   for (let attempt = 0; attempt < 200; attempt++) {
     const menu = tryGenerate();
-    if (menu && validateAll(menu).every(c => c.pass)) {
-      weekMenu = menu;
-      render();
-      return;
-    }
+    if (menu && validateAll(menu).every(c => c.pass)) return menu;
   }
-  // Fallback: use best attempt
   let best = null, bestScore = -1;
   for (let i = 0; i < 300; i++) {
     const menu = tryGenerate();
@@ -224,174 +427,70 @@ function generateMenu() {
     const score = validateAll(menu).filter(c => c.pass).length;
     if (score > bestScore) { bestScore = score; best = menu; }
   }
-  if (best) { weekMenu = best; render(); }
+  return best;
 }
 
-function tryGenerate() {
-  const menu = [];
-  const usedBreakfast = [];
-  const usedDinner = [];
+function generateMenuForWeek() {
+  const wk = weekKey(viewingMonday);
+  const isCurrentWeek = isSameDay(viewingMonday, currentMonday);
+  const isFutureWeek = viewingMonday > currentMonday;
 
-  // Pre-plan lunch constraints
-  // Need: 2 paneer days, 1 soya day, 2 legume days (on Tue/Thu/Sat), rest dal/kadhi
-  // Legume days: pick 2 of [Tue, Thu, Sat]
-  const legumeDayIndices = [1, 3, 5]; // Tue=1, Thu=3, Sat=5
-  const chosenLegumeDays = shuffle(legumeDayIndices).slice(0, 2);
-
-  // Remaining 5 days need: 2 paneer, 1 soya, 2 dal/kadhi
-  const nonLegumeDays = [0,1,2,3,4,5,6].filter(i => !chosenLegumeDays.includes(i));
-  const shuffledNon = shuffle(nonLegumeDays);
-  const paneerDays = shuffledNon.slice(0, 2);
-  const soyaDay = shuffledNon[2];
-  const dalDays = shuffledNon.slice(3);
-
-  // Chicken dinner: 2 per week, not on Tue/Thu/Sat
-  const chickenEligible = [0, 2, 4, 6]; // Mon, Wed, Fri, Sun
-  const chickenDays = shuffle(chickenEligible).slice(0, 2);
-
-  // Saute/Mix veg: need either saute or mix veg twice a week
-  // Place them on 2 different days (avoiding legume days where dry sabzi is optional)
-  const sauteMixDays = shuffle([0,1,2,3,4,5,6]).slice(0, 2);
-  const sauteMixOptions = shuffle([
-    DRY_SABZI.find(d => d.cat === 'saute'),
-    DRY_SABZI.find(d => d.cat === 'mixveg')
-  ]);
-
-  // Paratha: only once a week
-  const parathaDay = Math.floor(Math.random() * 7);
-
-  for (let i = 0; i < 7; i++) {
-    const day = DAYS[i];
-
-    // ── Breakfast ──
-    let bfOptions = [...BREAKFAST];
-    // Only allow paratha on chosen day
-    if (i !== parathaDay) {
-      bfOptions = bfOptions.filter(b => !b.isParatha);
-    }
-    // Try to avoid recent repeats
-    let bf = pick(bfOptions);
-    for (let t = 0; t < 10; t++) {
-      bf = pick(bfOptions);
-      if (!usedBreakfast.includes(bf.name)) break;
-    }
-    usedBreakfast.push(bf.name);
-
-    // ── Lunch Main ──
-    let mainSabzi;
-    if (chosenLegumeDays.includes(i)) {
-      mainSabzi = pick(MAIN_WET_SABZI.filter(m => m.cat === 'legume'));
-    } else if (paneerDays.includes(i)) {
-      mainSabzi = pick(MAIN_WET_SABZI.filter(m => m.cat === 'paneer'));
-    } else if (i === soyaDay) {
-      mainSabzi = MAIN_WET_SABZI.find(m => m.cat === 'soya');
-    } else {
-      mainSabzi = pick(MAIN_WET_SABZI.filter(m => m.cat === 'dal'));
-    }
-
-    // ── Lunch Dry Sabzi ──
-    let drySabzi = null;
-    if (chosenLegumeDays.includes(i)) {
-      // Dry sabzi optional on legume days
-      if (Math.random() > 0.5) {
-        drySabzi = pick(DRY_SABZI.filter(d => d.cat !== 'dal-side'));
-      }
-    } else if (dalDays.includes(i)) {
-      // Dal days: dry sabzi should be bhindi, karela, arbi
-      drySabzi = pick(DRY_SABZI.filter(d => d.cat === 'dal-side'));
-    } else if (sauteMixDays.includes(i)) {
-      const idx = sauteMixDays.indexOf(i);
-      if (idx !== -1 && idx < sauteMixOptions.length) {
-        drySabzi = sauteMixOptions[idx];
-      }
-    }
-
-    // Fill remaining dry sabzi slots
-    if (!drySabzi && !chosenLegumeDays.includes(i)) {
-      if (sauteMixDays.includes(i)) {
-        drySabzi = sauteMixOptions[sauteMixDays.indexOf(i)] || pick(DRY_SABZI);
-      } else {
-        drySabzi = pick(DRY_SABZI);
-      }
-    }
-
-    // ── Dinner ──
-    let dinner;
-    if (chickenDays.includes(i)) {
-      dinner = DINNER.find(d => d.isChicken);
-    } else {
-      // Pick non-chicken dinner, avoid same as breakfast
-      let dinnerOptions = DINNER.filter(d => !d.isChicken);
-      let tries = 0;
-      dinner = pick(dinnerOptions);
-      while (normName(dinner.name) === normName(bf.name) && tries < 20) {
-        dinner = pick(dinnerOptions);
-        tries++;
-      }
-    }
-    // Avoid repeating dinners too often
-    for (let t = 0; t < 10; t++) {
-      if (!chickenDays.includes(i) && usedDinner.includes(dinner.name)) {
-        dinner = pick(DINNER.filter(d => !d.isChicken));
-      } else break;
-    }
-    usedDinner.push(dinner.name);
-
-    menu.push({
-      day,
-      breakfast: bf,
-      lunch: { main: mainSabzi, dry: drySabzi },
-      dinner,
-      dinnerExtra: ADDITIONAL_DINNER
-    });
+  if (!isCurrentWeek && !isFutureWeek) {
+    alert('Cannot generate menu for past weeks.');
+    return;
   }
-  return menu;
+
+  const newMenu = generateFullMenu();
+  if (!newMenu) return;
+
+  if (isCurrentWeek && weekMenu.length === 7) {
+    // Preserve past days, only replace today + future
+    for (let i = 0; i < 7; i++) {
+      const dayDate = new Date(newMenu[i].date + 'T00:00:00');
+      if (isPast(dayDate) && weekMenu[i]) {
+        newMenu[i] = weekMenu[i];
+      }
+    }
+  }
+
+  weekMenu = newMenu;
+  render();
+  persistWeek();
 }
 
 // ─── Validation ───────────────────────────────────────────────────────
 function validateAll(menu) {
   const checks = [];
-
-  // 1. Legume days constraint
   const legumeLunchDays = menu.filter(m => m.lunch.main.cat === 'legume').map(m => m.day);
   const legumeTTS = legumeLunchDays.filter(d => LEGUME_DAYS.includes(d));
   const legumesOnlyOnTTS = legumeLunchDays.every(d => LEGUME_DAYS.includes(d));
-  checks.push({ text: 'Legumes (Rajma/Chole/Chane/Lobhiya) only on Tue/Thu/Sat, max 2', pass: legumesOnlyOnTTS && legumeTTS.length <= 2 && legumeTTS.length >= 1 });
+  checks.push({ text: 'Legumes only on Tue/Thu/Sat, max 2', pass: legumesOnlyOnTTS && legumeTTS.length <= 2 && legumeTTS.length >= 1 });
 
-  // 2. Paneer twice a week
   const paneerCount = menu.filter(m => m.lunch.main.cat === 'paneer').length;
   checks.push({ text: 'Paneer as main dish twice a week', pass: paneerCount === 2 });
 
-  // 3. Soya once a week
   const soyaCount = menu.filter(m => m.lunch.main.cat === 'soya').length;
   checks.push({ text: 'Soya as main dish once a week', pass: soyaCount === 1 });
 
-  // 4. Remaining days are dal/kadhi
-  const dalDays = menu.filter(m => m.lunch.main.cat === 'dal');
+  const dalDaysC = menu.filter(m => m.lunch.main.cat === 'dal');
   const nonSpecialDays = 7 - paneerCount - soyaCount - legumeTTS.length;
-  checks.push({ text: 'Other days: dal or gatte kadhi', pass: dalDays.length === nonSpecialDays });
+  checks.push({ text: 'Other days: dal or gatte kadhi', pass: dalDaysC.length === nonSpecialDays });
 
-  // 5. Dry sabzi with dal = bhindi/karela/arbi
   const dalWithWrongSide = menu.filter(m => m.lunch.main.cat === 'dal' && m.lunch.dry && m.lunch.dry.cat !== 'dal-side');
   checks.push({ text: 'Dry sabzi with dal: bhindi, karela, or arbi', pass: dalWithWrongSide.length === 0 });
 
-  // 6. Saute/mix veg twice a week
   const sauteMix = menu.filter(m => m.lunch.dry && (m.lunch.dry.cat === 'saute' || m.lunch.dry.cat === 'mixveg'));
   checks.push({ text: 'Saute vegetable or mix veg twice a week', pass: sauteMix.length >= 2 });
 
-  // 7. Breakfast != dinner
   const sameMeal = menu.filter(m => normName(m.breakfast.name) === normName(m.dinner.name));
   checks.push({ text: 'Breakfast and dinner never the same', pass: sameMeal.length === 0 });
 
-  // 8. Paratha once a week
   const parathaCount = menu.filter(m => m.breakfast.isParatha).length;
   checks.push({ text: 'Parathas only once a week in breakfast', pass: parathaCount <= 1 });
 
-  // 9. No chicken on Tue/Thu/Sat dinner
   const chickenBadDays = menu.filter(m => NO_CHICKEN_DINNER_DAYS.includes(m.day) && m.dinner.isChicken);
   checks.push({ text: 'No chicken dinner on Tue/Thu/Sat', pass: chickenBadDays.length === 0 });
 
-  // 10. Chicken twice a week
   const chickenCount = menu.filter(m => m.dinner.isChicken).length;
   checks.push({ text: 'Chicken in dinner twice a week', pass: chickenCount === 2 });
 
@@ -399,11 +498,6 @@ function validateAll(menu) {
 }
 
 // ─── Rendering ────────────────────────────────────────────────────────
-function macroTag(level, label) {
-  if (level === 'high') return `<span class="tag tag-protein">${label}</span>`;
-  return '';
-}
-
 function macroTags(macro) {
   let tags = '';
   if (macro.protein === 'high') tags += '<span class="tag tag-protein">Protein</span>';
@@ -413,68 +507,62 @@ function macroTags(macro) {
   return tags;
 }
 
-function combinedMacros(dayMenu) {
-  const keys = ['protein','carb','fat','fiber'];
-  const scores = {};
-  keys.forEach(k => scores[k] = 0);
-  const items = [dayMenu.breakfast.macro, dayMenu.lunch.main.macro, dayMenu.dinner.macro];
-  if (dayMenu.lunch.dry) items.push(dayMenu.lunch.dry.macro);
-  items.forEach(m => {
-    keys.forEach(k => {
-      scores[k] += m[k] === 'high' ? 3 : m[k] === 'med' ? 2 : 1;
-    });
-  });
-  return scores;
-}
-
-function balanceIndicator(scores) {
-  const min = Math.min(...Object.values(scores));
-  const max = Math.max(...Object.values(scores));
-  const diff = max - min;
-  if (diff <= 3) return '&#9679; Balanced';
-  if (diff <= 5) return '&#9679; Moderate';
-  return '&#9679; Review';
-}
-
 function render() {
-  const todayName = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date().getDay()];
+  const today = new Date(); today.setHours(0,0,0,0);
+  const sunday = addDays(viewingMonday, 6);
+
+  // Week title
+  document.getElementById('week-title').textContent = `${formatDate(viewingMonday)} — ${formatDateFull(sunday)}`;
 
   // Summary
+  if (weekMenu.length === 0) {
+    document.getElementById('summary-bar').innerHTML = '';
+    document.getElementById('week-grid').innerHTML = '<p style="text-align:center;color:var(--muted);padding:2rem">No menu for this week yet.</p>';
+    document.getElementById('constraint-list').innerHTML = '';
+    return;
+  }
+
   const checks = validateAll(weekMenu);
   const passCount = checks.filter(c => c.pass).length;
-  const chickenDays = weekMenu.filter(m => m.dinner.isChicken).map(m => m.day.slice(0,3)).join(', ');
-  const paneerDays = weekMenu.filter(m => m.lunch.main.cat === 'paneer').map(m => m.day.slice(0,3)).join(', ');
-  const legumeDays = weekMenu.filter(m => m.lunch.main.cat === 'legume').map(m => m.day.slice(0,3)).join(', ');
+  const chickenDayNames = weekMenu.filter(m => m.dinner.isChicken).map(m => m.day.slice(0,3)).join(', ');
+  const paneerDayNames = weekMenu.filter(m => m.lunch.main.cat === 'paneer').map(m => m.day.slice(0,3)).join(', ');
+  const legumeDayNames = weekMenu.filter(m => m.lunch.main.cat === 'legume').map(m => m.day.slice(0,3)).join(', ');
 
   document.getElementById('summary-bar').innerHTML = `
     <div class="summary-card"><div class="label">Constraints Met</div><div class="value" style="color:${passCount===checks.length?'#22c55e':'#ef4444'}">${passCount}/${checks.length}</div></div>
-    <div class="summary-card"><div class="label">Chicken Days</div><div class="value">${chickenDays || 'None'}</div></div>
-    <div class="summary-card"><div class="label">Paneer Days</div><div class="value">${paneerDays || 'None'}</div></div>
-    <div class="summary-card"><div class="label">Legume Days</div><div class="value">${legumeDays || 'None'}</div></div>
+    <div class="summary-card"><div class="label">Chicken Days</div><div class="value">${chickenDayNames || 'None'}</div></div>
+    <div class="summary-card"><div class="label">Paneer Days</div><div class="value">${paneerDayNames || 'None'}</div></div>
+    <div class="summary-card"><div class="label">Legume Days</div><div class="value">${legumeDayNames || 'None'}</div></div>
   `;
 
-  // Week grid
   let html = '';
   weekMenu.forEach((m, i) => {
-    const isToday = m.day === todayName;
-    const scores = combinedMacros(m);
-    const balance = balanceIndicator(scores);
+    const dayDate = new Date(m.date + 'T00:00:00');
+    const isToday = isSameDay(dayDate, today);
+    const dayPast = isPast(dayDate) && !isToday;
+    const editable = !dayPast;
 
-    html += `<div class="day-card">
-      <div class="day-header ${isToday ? 'today' : ''}">${m.day}${isToday ? ' (Today)' : ''}</div>
+    const editBtn = (slot) => editable ? `<button class="edit-btn" onclick="openEdit(${i},'${slot}')">change</button>` : '';
+    const addDryBtn = editable ? `<button class="edit-btn" onclick="openEdit(${i},'lunch-dry')" style="opacity:1;font-size:.65rem">+ add</button>` : '';
+    const changeDryBtn = editable ? `<button class="edit-btn" onclick="openEdit(${i},'lunch-dry')" style="opacity:1;font-size:.65rem">change</button>` : '';
+
+    html += `<div class="day-card ${dayPast ? 'past' : ''}">
+      <div class="day-header ${isToday ? 'today' : ''}">${m.day}${dayPast ? ' <span class="lock-icon">locked</span>' : ''}
+        <span class="day-date">${formatDate(dayDate)}</span>
+      </div>
       <div class="meal-slot breakfast">
-        <div class="meal-label">Breakfast + Boiled Eggs <button class="edit-btn" onclick="openEdit(${i},'breakfast')">change</button></div>
+        <div class="meal-label">Breakfast + Boiled Eggs ${editBtn('breakfast')}</div>
         <div class="meal-name">${m.breakfast.name}</div>
         <div class="meal-tags">${macroTags(m.breakfast.macro)}</div>
       </div>
       <div class="meal-slot lunch">
-        <div class="meal-label">Lunch (with Roti/Rice) <button class="edit-btn" onclick="openEdit(${i},'lunch-main')">change</button></div>
+        <div class="meal-label">Lunch (with Roti/Rice) ${editBtn('lunch-main')}</div>
         <div class="meal-name">${m.lunch.main.name}</div>
-        ${m.lunch.dry ? `<div class="meal-sub">+ ${m.lunch.dry.name} <button class="edit-btn" onclick="openEdit(${i},'lunch-dry')" style="opacity:1;font-size:.65rem">change</button></div>` : '<div class="meal-sub" style="font-style:italic;opacity:.6">No dry sabzi <button class="edit-btn" onclick="openEdit(${i},\'lunch-dry\')" style="opacity:1;font-size:.65rem">+ add</button></div>'}
+        ${m.lunch.dry ? `<div class="meal-sub">+ ${m.lunch.dry.name} ${changeDryBtn}</div>` : `<div class="meal-sub" style="font-style:italic;opacity:.6">No dry sabzi ${addDryBtn}</div>`}
         <div class="meal-tags">${macroTags(m.lunch.main.macro)}</div>
       </div>
       <div class="meal-slot dinner">
-        <div class="meal-label">Dinner <button class="edit-btn" onclick="openEdit(${i},'dinner')">change</button></div>
+        <div class="meal-label">Dinner ${editBtn('dinner')}</div>
         <div class="meal-name">${m.dinner.name}</div>
         <div class="meal-sub">+ ${m.dinnerExtra}</div>
         <div class="meal-tags">${macroTags(m.dinner.macro)}</div>
@@ -483,31 +571,29 @@ function render() {
   });
   document.getElementById('week-grid').innerHTML = html;
 
-  // Constraints
   let cHtml = '';
-  checks.forEach(c => {
-    cHtml += `<li><span class="c-status ${c.pass ? 'c-pass' : 'c-fail'}"></span>${c.text}</li>`;
-  });
+  checks.forEach(c => { cHtml += `<li><span class="c-status ${c.pass ? 'c-pass' : 'c-fail'}"></span>${c.text}</li>`; });
   document.getElementById('constraint-list').innerHTML = cHtml;
 }
 
 // ─── Editing ──────────────────────────────────────────────────────────
 function openEdit(dayIdx, slot) {
-  let options = [];
-  let title = '';
   const dayMenu = weekMenu[dayIdx];
+  const dayDate = new Date(dayMenu.date + 'T00:00:00');
+  if (isPast(dayDate) && !isSameDay(dayDate, new Date())) return;
 
+  let options = [], title = '';
   if (slot === 'breakfast') {
-    title = `Change ${dayMenu.day} Breakfast`;
+    title = `Change ${dayMenu.day} (${formatDate(dayDate)}) Breakfast`;
     options = BREAKFAST.map(b => ({ label: b.name, data: b }));
   } else if (slot === 'lunch-main') {
-    title = `Change ${dayMenu.day} Main Sabzi`;
+    title = `Change ${dayMenu.day} (${formatDate(dayDate)}) Main Sabzi`;
     options = MAIN_WET_SABZI.map(m => ({ label: `${m.name} [${m.cat}]`, data: m }));
   } else if (slot === 'lunch-dry') {
-    title = `Change ${dayMenu.day} Dry Sabzi`;
+    title = `Change ${dayMenu.day} (${formatDate(dayDate)}) Dry Sabzi`;
     options = [{ label: '(None)', data: null }, ...DRY_SABZI.map(d => ({ label: d.name, data: d }))];
   } else if (slot === 'dinner') {
-    title = `Change ${dayMenu.day} Dinner`;
+    title = `Change ${dayMenu.day} (${formatDate(dayDate)}) Dinner`;
     options = DINNER.map(d => ({ label: d.name, data: d }));
   }
 
@@ -518,75 +604,127 @@ function openEdit(dayIdx, slot) {
   });
   mHtml += `</div><button class="modal-close" onclick="closeModal()">Cancel</button>`;
   modal.innerHTML = mHtml;
-  document.getElementById('modal-overlay').classList.add('active');
-
-  // Store options for reference
   modal._options = options;
+  document.getElementById('modal-overlay').classList.add('active');
 }
 
 function applyEdit(dayIdx, slot, optIdx) {
-  const options = document.getElementById('modal')._options;
-  const chosen = options[optIdx].data;
-
+  const chosen = document.getElementById('modal')._options[optIdx].data;
   if (slot === 'breakfast') weekMenu[dayIdx].breakfast = chosen;
   else if (slot === 'lunch-main') weekMenu[dayIdx].lunch.main = chosen;
   else if (slot === 'lunch-dry') weekMenu[dayIdx].lunch.dry = chosen;
   else if (slot === 'dinner') weekMenu[dayIdx].dinner = chosen;
-
   closeModal();
   render();
+  persistWeek();
 }
 
 function closeModal() {
   document.getElementById('modal-overlay').classList.remove('active');
 }
 
-// ─── Persistence ──────────────────────────────────────────────────────
-function saveMenu() {
-  const data = { menu: weekMenu, notes: document.getElementById('family-notes').value, savedAt: new Date().toISOString() };
-  localStorage.setItem('familyMealPlan', JSON.stringify(data));
-  alert('Menu saved!');
-}
+// ─── Persistence (Firebase + localStorage fallback) ───────────────────
+function storageKey(wk) { return 'mealplan_' + wk; }
 
-function loadMenu() {
-  const raw = localStorage.getItem('familyMealPlan');
-  if (!raw) { alert('No saved menu found.'); return; }
-  const data = JSON.parse(raw);
-  weekMenu = data.menu;
-  if (data.notes) document.getElementById('family-notes').value = data.notes;
-  render();
-}
+function persistWeek() {
+  const wk = weekKey(viewingMonday);
+  const notes = document.getElementById('family-notes').value;
+  const data = { menu: weekMenu, notes, updatedAt: new Date().toISOString() };
 
-function autoSaveNotes() {
-  const raw = localStorage.getItem('familyMealPlan');
-  if (raw) {
-    const data = JSON.parse(raw);
-    data.notes = document.getElementById('family-notes').value;
-    localStorage.setItem('familyMealPlan', JSON.stringify(data));
+  // Always save to localStorage
+  localStorage.setItem(storageKey(wk), JSON.stringify(data));
+
+  // Save to Firebase if available
+  if (firebaseReady && db) {
+    ignoreNextFirebaseUpdate = true;
+    db.ref('weeks/' + wk).set(data).then(() => {
+      setTimeout(() => { ignoreNextFirebaseUpdate = false; }, 500);
+    }).catch(() => {
+      ignoreNextFirebaseUpdate = false;
+    });
   }
 }
 
-function printMenu() {
-  window.print();
+function loadWeek() {
+  const wk = weekKey(viewingMonday);
+
+  // Detach previous listener
+  if (currentListener && db) {
+    db.ref('weeks/' + currentListener).off();
+  }
+
+  if (firebaseReady && db) {
+    currentListener = wk;
+    db.ref('weeks/' + wk).on('value', (snap) => {
+      if (ignoreNextFirebaseUpdate) return;
+      const data = snap.val();
+      if (data && data.menu) {
+        weekMenu = data.menu;
+        if (data.notes != null) document.getElementById('family-notes').value = data.notes;
+        // Also cache locally
+        localStorage.setItem(storageKey(wk), JSON.stringify(data));
+        render();
+      } else {
+        // No data in Firebase, check local
+        loadFromLocalOrGenerate(wk);
+      }
+    });
+  } else {
+    loadFromLocalOrGenerate(wk);
+  }
 }
 
-// ─── Init ─────────────────────────────────────────────────────────────
+function loadFromLocalOrGenerate(wk) {
+  const raw = localStorage.getItem(storageKey(wk));
+  if (raw) {
+    try {
+      const data = JSON.parse(raw);
+      weekMenu = data.menu;
+      if (data.notes != null) document.getElementById('family-notes').value = data.notes;
+      render();
+      return;
+    } catch (e) { /* fall through */ }
+  }
+  // No data at all — auto-generate for current/future weeks
+  const isFuture = viewingMonday >= currentMonday;
+  if (isFuture) {
+    weekMenu = generateFullMenu() || [];
+    render();
+    if (weekMenu.length) persistWeek();
+  } else {
+    weekMenu = [];
+    document.getElementById('family-notes').value = '';
+    render();
+  }
+}
+
+// ─── Week Navigation ──────────────────────────────────────────────────
+function changeWeek(delta) {
+  viewingMonday = addDays(viewingMonday, delta * 7);
+  document.getElementById('family-notes').value = '';
+  loadWeek();
+}
+
+function goToCurrentWeek() {
+  viewingMonday = getMonday(new Date());
+  document.getElementById('family-notes').value = '';
+  loadWeek();
+}
+
+// ─── Notes persistence ────────────────────────────────────────────────
+document.getElementById('family-notes').addEventListener('input', () => {
+  clearTimeout(notesSaveTimer);
+  notesSaveTimer = setTimeout(() => persistWeek(), 800);
+});
+
+// ─── Modal close ──────────────────────────────────────────────────────
 document.getElementById('modal-overlay').addEventListener('click', function(e) {
   if (e.target === this) closeModal();
 });
 
-// Load saved or generate
-const saved = localStorage.getItem('familyMealPlan');
-if (saved) {
-  try {
-    const data = JSON.parse(saved);
-    weekMenu = data.menu;
-    if (data.notes) document.getElementById('family-notes').value = data.notes;
-    render();
-  } catch(e) { generateMenu(); }
-} else {
-  generateMenu();
-}
+// ─── Init ─────────────────────────────────────────────────────────────
+initFirebase();
+loadWeek();
 </script>
 </body>
 </html>
